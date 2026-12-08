@@ -1,0 +1,78 @@
+便民导览发布性能验收
+预算通过
+
+eager 5e8b586c698530f67546b97f075e88a28bd6cbb254246067d5b1a5216976a735
+  PASS initialGzip 8836.000 / 18000
+  PASS allScriptGzip 8836.000 / 35000
+desk-care Chromium 141.0.7390.37
+  PASS homeMs 69.200 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS routeMs 26.600 / 3000
+  PASS slotsMs 23.000 / 3000
+  PASS homeTransfer 11429.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.028 / 0.5
+small-meal Chromium 141.0.7390.37
+  PASS homeMs 259.200 / 7000
+  PASS searchMs 1.100 / 1500
+  PASS slotsMs 163.000 / 3000
+  PASS homeTransfer 11429.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.470 / 0.5
+stair-alternative Chromium 141.0.7390.37
+  PASS homeMs 70.900 / 7000
+  PASS searchMs 0.200 / 1500
+  PASS routeMs 119.300 / 3000
+  PASS homeTransfer 11429.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.146 / 0.5
+
+lazy 67ad2453d530bdf528af066799e9f6a7a80ae35e61bd900914124f91e7d5bc98
+  PASS initialGzip 3241.000 / 18000
+  PASS allScriptGzip 10170.000 / 35000
+desk-care Chromium 141.0.7390.37
+  PASS homeMs 71.300 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS routeMs 29.600 / 3000
+  PASS slotsMs 25.300 / 3000
+  PASS homeTransfer 6542.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.040 / 0.5
+small-meal Chromium 141.0.7390.37
+  PASS homeMs 252.400 / 7000
+  PASS searchMs 0.600 / 1500
+  PASS slotsMs 160.200 / 3000
+  PASS homeTransfer 6542.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.470 / 0.5
+stair-alternative Chromium 141.0.7390.37
+  PASS homeMs 69.100 / 7000
+  PASS searchMs 0.300 / 1500
+  PASS routeMs 115.100 / 3000
+  PASS homeTransfer 6542.000 / 600000
+  PASS blockingMs 0.000 / 1300
+  PASS cls 0.146 / 0.5
+
+候选减基准，首屏 gzip -5595 字节
+desk-care
+  homeMs 2.100
+  searchMs -0.000
+  routeMs 3.000
+  slotsMs 2.300
+  homeTransfer -4887.000
+  blockingMs 0.000
+  cls 0.012
+small-meal
+  homeMs -6.800
+  searchMs -0.500
+  slotsMs -2.800
+  homeTransfer -4887.000
+  blockingMs 0.000
+  cls 0.000
+stair-alternative
+  homeMs -1.800
+  searchMs 0.100
+  routeMs -4.200
+  homeTransfer -4887.000
+  blockingMs 0.000
+  cls 0.000

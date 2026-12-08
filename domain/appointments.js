@@ -67,3 +67,76 @@ export function groupByPart(windows) {
 export function nextWindow(items) {
   return items.find(item=>item.available)??null;
 }
+
+const reviseKeys=['remaining','start','end','days'];
+
+export function reviseWindows(windows,revisions) {
+  if(!Array.isArray(revisions)||!revisions.length) throw new Error('缺少时段变更');
+  const byId=new Map(windows.map(item=>[item.id,item]));
+  for(const change of revisions) {
+    const target=byId.get(change?.id);
+    if(!target) throw new Error('变更时段不存在');
+    const keys=Object.keys(change).filter(key=>key!=='id');
+    if(!keys.length||keys.some(key=>!reviseKeys.includes(key))) throw new Error('时段变更字段无效');
+    const next={...target,...Object.fromEntries(keys.map(key=>[key,change[key]]))};
+    if(!Number.isSafeInteger(next.remaining)||next.remaining<0||next.remaining>next.capacity||
+        !Number.isInteger(next.start)||!Number.isInteger(next.end)||
+        next.start>=next.end||!Array.isArray(next.days)||!next.days.length) {
+      throw new Error('时段变更无效');
+    }
+    Object.assign(target,Object.fromEntries(keys.map(key=>[key,next[key]])));
+  }
+  return windows;
+}
+
+export function createIntent(item,people) {
+  if(!Number.isInteger(people)||people<1||people>12) throw new Error('出行人数或路程无效');
+  return {
+    id:item.id,label:item.label,period:item.period,people,
+    remaining:item.remaining,start:item.start,end:item.end,
+  };
+}
+
+export function reviewSelection(windows,service,intent,criteria) {
+  pointInDay(criteria.day,criteria.minutes);
+  const lead=criteria.travelSeconds??0;
+  const group=intent?.people??criteria.people??1;
+  if(!Number.isFinite(lead)||lead<0||!Number.isInteger(group)||group<1||group>12) {
+    throw new Error('出行人数或路程无效');
+  }
+  const arrival=criteria.minutes*60+Math.ceil(lead);
+  const current=windows.find(item=>item.id===intent.id&&item.service===service.id);
+  const items=availableWindows(windows,service,{...criteria,people:group,travelSeconds:lead});
+  const alternatives=items.filter(item=>item.available).map(item=>item.id);
+  if(!current||!current.days.includes(criteria.day)) {
+    return {status:'unavailable',intent,reason:'该时段已不在当日开放安排中',reasons:['schedule'],
+      alternatives,items,snapshot:null};
+  }
+  const reasons=[];
+  if(current.start!==intent.start||current.end!==intent.end) reasons.push('schedule');
+  const expired=arrival>=current.end*60;
+  const enough=current.remaining>=group;
+  if(expired) {
+    if(!reasons.includes('schedule')) reasons.push('schedule');
+    reasons.push('expired');
+  } else if(!enough) reasons.push('capacity');
+  const snapshot=createIntent({...current,
+    period:timeLabel(current.start)+'–'+timeLabel(current.end)},group);
+  if(!reasons.length) {
+    return {status:'confirmed',intent,reason:null,reasons:[],
+      alternatives,items,item:items.find(item=>item.id===intent.id),snapshot};
+  }
+  const detail=[];
+  if(reasons.includes('capacity')) {
+    detail.push('余量由 '+intent.remaining+' 人变为 '+current.remaining+' 人，当前同行 '+group+' 人无法满足');
+  }
+  if(reasons.includes('schedule')) {
+    detail.push('开放时间由 '+intent.period+' 调整为 '+snapshot.period);
+  }
+  if(reasons.includes('expired')) detail.push('按预计抵达时间该时段已错过');
+  return {
+    status:'changed',intent,
+    reason:'您选择的「'+intent.label+'」'+detail.join('；'),
+    reasons:[...new Set(reasons)],alternatives,items,snapshot,
+  };
+}

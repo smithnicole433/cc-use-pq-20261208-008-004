@@ -135,6 +135,32 @@ test('directory graph and slots honour independent service contracts and measure
   await assert.rejects(openGuide(path.join(dir,'lazy'),{graphDelay:-1}),/延迟/);
 });
 
+test('in-process window revisions change later read-only responses without a write endpoint',async()=>{
+  const server=await openGuide(path.join(dir,'lazy'),{windowsDelay:30});
+  try {
+    const before=JSON.parse((await request(server.url+'/data/windows/care')).body);
+    assert.equal(before.find(item=>item.id==='care-am').remaining,3);
+    server.reviseWindows([{id:'care-am',remaining:1}]);
+    const after=JSON.parse((await request(server.url+'/data/windows/care')).body);
+    assert.equal(after.find(item=>item.id==='care-am').remaining,1);
+    assert.equal(server.community.windows.find(item=>item.id==='care-am').remaining,1);
+    server.reviseWindows([{id:'care-am',start:580,end:620}]);
+    const moved=JSON.parse((await request(server.url+'/data/windows/care')).body);
+    assert.deepEqual([moved.find(item=>item.id==='care-am').start,
+      moved.find(item=>item.id==='care-am').end],[580,620]);
+    assert.throws(()=>server.reviseWindows([{id:'care-am',remaining:99}]),/时段变更无效/);
+    assert.throws(()=>server.reviseWindows([{id:'unknown',remaining:1}]),/不存在/);
+    const post=await request(server.url+'/data/windows/care',{},'POST');
+    assert.equal(post.status,405);
+    assert.ok(server.requests.filter(item=>item.method==='GET')
+      .every(item=>item.path!=='/data/revisions'));
+    assert.deepEqual([...new Set(server.requests.map(item=>item.method))],['GET','POST']);
+    assert.equal(server.requests.at(-1).status,405);
+  } finally {
+    await server.stop();
+  }
+});
+
 test('scenario validation specifies real browser bounds with ordered features',()=>{
   const spec=scenario({name:'meal',service:'canteen',actions:['slots']});
   assert.equal(spec.day,1);

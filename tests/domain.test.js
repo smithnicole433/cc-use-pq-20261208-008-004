@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createCommunity,listServices,isOpen,parseClock,timeLabel,pointInDay,summarizeService} from '../domain/community.js';
 import {makeNetwork,findJourney,eligibleJourney,groupSteps} from '../domain/journey.js';
-import {verifyWindows,availableWindows,chooseWindow,groupByPart,nextWindow} from '../domain/appointments.js';
+import {verifyWindows,availableWindows,chooseWindow,groupByPart,nextWindow,reviseWindows,reviewSelection,createIntent} from '../domain/appointments.js';
 
 test('synthetic directory is deterministic and scale changes only requested records',()=>{
   const base=createCommunity();
@@ -187,4 +187,100 @@ test('window input validation rejects schedule outside service and overbooking',
   assert.throws(()=>verifyWindows([{...first,remaining:-1}],services),/时段/);
   assert.throws(()=>verifyWindows([{...first,days:[0]}],services),/时段/);
   assert.throws(()=>verifyWindows(null,services),/缺少/);
+});
+
+test('window revisions mutate live data and are rejected when constraints break',()=>{
+  const {services,windows}=createCommunity();
+  const live=structuredClone(windows);
+  const target=live.find(item=>item.id==='lunch-a');
+  reviseWindows(live,[{id:'lunch-a',remaining:4}]);
+  assert.equal(target.remaining,4);
+  reviseWindows(live,[{id:'lunch-a',start:670,end:700,days:[1,2]}]);
+  assert.deepEqual([target.start,target.end,target.days],[670,700,[1,2]]);
+  assert.equal(verifyWindows(live,services),live);
+  assert.throws(()=>reviseWindows(live,[{id:'missing',remaining:1}]),/不存在/);
+  assert.throws(()=>reviseWindows(live,[]),/缺少时段变更/);
+  assert.throws(()=>reviseWindows(live,[{id:'lunch-a',capacity:99}]),/字段无效/);
+  assert.throws(()=>reviseWindows(live,[{id:'lunch-a',remaining:99}]),/时段变更无效/);
+  assert.throws(()=>reviseWindows(live,[{id:'lunch-a',remaining:-1}]),/时段变更无效/);
+  assert.throws(()=>reviseWindows(live,[{id:'lunch-a',start:700}]),/时段变更无效/);
+  assert.throws(()=>reviseWindows(live,[{id:'lunch-a',days:[]}]),/时段变更无效/);
+  assert.equal(target.remaining,4);
+});
+
+test('selection review confirms unchanged choice while preserving the original intent',()=>{
+  const {services,windows}=createCommunity();
+  const care=services.find(item=>item.id==='care');
+  const live=structuredClone(windows);
+  const criteria={day:1,minutes:600,people:2,travelSeconds:156};
+  const items=availableWindows(live,care,criteria);
+  const intent=createIntent(items.find(item=>item.id==='care-am'),2);
+  const review=reviewSelection(live,care,intent,criteria);
+  assert.equal(review.status,'confirmed');
+  assert.deepEqual(review.intent,intent);
+  assert.equal(review.reason,null);
+  assert.deepEqual(review.reasons,[]);
+  assert.ok(review.alternatives.includes('care-am'));
+  assert.equal(review.item.id,'care-am');
+});
+
+test('selection review keeps intent and explains a capacity drop with alternative slots',()=>{
+  const {services,windows}=createCommunity();
+  const care=services.find(item=>item.id==='care');
+  const live=structuredClone(windows);
+  const criteria={day:1,minutes:600,people:3,travelSeconds:156};
+  const intent={id:'care-am',label:'照料咨询上午',period:'09:30–10:30',people:3,
+    remaining:3,start:570,end:630};
+  reviseWindows(live,[{id:'care-am',remaining:1}]);
+  const review=reviewSelection(live,care,intent,criteria);
+  assert.equal(review.status,'changed');
+  assert.deepEqual(review.intent,intent);
+  assert.deepEqual(review.reasons,['capacity']);
+  assert.match(review.reason,/余量由 3 人变为 1 人/);
+  assert.ok(review.alternatives.includes('care-pm'));
+  assert.ok(!review.alternatives.includes('care-am'));
+  assert.equal(review.snapshot.remaining,1);
+  const row=review.items.find(item=>item.id==='care-am');
+  assert.equal(row.available,false);
+  assert.equal(row.reason,'余量不足');
+});
+
+test('selection review flags schedule changes, expiry, and withdrawn same-day windows',()=>{
+  const {services,windows}=createCommunity();
+  const canteen=services.find(item=>item.id==='canteen');
+  const live=structuredClone(windows);
+  const criteria={day:1,minutes:620,people:1,travelSeconds:90};
+  const lunch={id:'lunch-a',label:'午餐早场',period:'11:00–11:30',people:1,
+    remaining:9,start:660,end:690};
+  reviseWindows(live,[{id:'lunch-a',start:600,end:620}]);
+  const moved=reviewSelection(live,canteen,lunch,criteria);
+  assert.equal(moved.status,'changed');
+  assert.deepEqual(moved.reasons,['schedule','expired']);
+  assert.match(moved.reason,/开放时间由 11:00–11:30 调整为 10:00–10:20/);
+  assert.match(moved.reason,/已错过/);
+  reviseWindows(live,[{id:'lunch-a',start:660,end:690,days:[2,3]}]);
+  const withdrawn=reviewSelection(live,canteen,lunch,criteria);
+  assert.equal(withdrawn.status,'unavailable');
+  assert.deepEqual(withdrawn.reasons,['schedule']);
+  assert.match(withdrawn.reason,/不在当日开放安排/);
+  assert.ok(!withdrawn.alternatives.includes('lunch-a'));
+  assert.ok(Array.isArray(withdrawn.alternatives));
+});
+
+test('a later capacity recovery allows the preserved intent to be confirmed again',()=>{
+  const {services,windows}=createCommunity();
+  const care=services.find(item=>item.id==='care');
+  const live=structuredClone(windows);
+  const criteria={day:1,minutes:600,people:3,travelSeconds:156};
+  const intent={id:'care-am',label:'照料咨询上午',period:'09:30–10:30',people:3,
+    remaining:3,start:570,end:630};
+  reviseWindows(live,[{id:'care-am',remaining:1}]);
+  assert.equal(reviewSelection(live,care,intent,criteria).status,'changed');
+  reviseWindows(live,[{id:'care-am',remaining:5}]);
+  const recovered=reviewSelection(live,care,intent,criteria);
+  assert.equal(recovered.status,'confirmed');
+  assert.equal(recovered.snapshot.remaining,5);
+  assert.deepEqual(recovered.intent,intent);
+  assert.throws(()=>createIntent({},0),/人数/);
+  assert.throws(()=>reviewSelection(live,care,{...intent,people:13},criteria),/人数/);
 });

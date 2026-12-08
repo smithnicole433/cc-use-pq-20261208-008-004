@@ -4,7 +4,7 @@ import path from 'node:path';
 import {gzipSync,brotliCompressSync} from 'node:zlib';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {createCommunity,summarizeService} from '../domain/community.js';
-import {verifyWindows} from '../domain/appointments.js';
+import {verifyWindows,reviseWindows} from '../domain/appointments.js';
 import {loadGuide} from './compiler.js';
 
 const mime={script:'text/javascript; charset=utf-8',style:'text/css; charset=utf-8',html:'text/html; charset=utf-8'};
@@ -66,7 +66,7 @@ export async function openGuide(directory,options={}) {
   const sockets=new Set();
   const server=createServer(async(request,response)=>{
     const url=new URL(request.url,'http://127.0.0.1');
-    const trace={path:url.pathname,started:performance.now(),ended:null,status:null,length:null};
+    const trace={path:url.pathname,method:request.method,started:performance.now(),ended:null,status:null,length:null};
     requests.push(trace);
     response.once('finish',()=>{
       trace.status=response.statusCode;
@@ -131,6 +131,11 @@ export async function openGuide(directory,options={}) {
   return {
     manifest,community,requests,
     url:'http://127.0.0.1:'+server.address().port,
+    reviseWindows(revisions) {
+      reviseWindows(community.windows,revisions);
+      verifyWindows(community.windows,community.services);
+      return community.windows;
+    },
     async stop() {
       const stopped=new Promise(resolve=>server.close(resolve));
       for(const socket of sockets) socket.destroy();
